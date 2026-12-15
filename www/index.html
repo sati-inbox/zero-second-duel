@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Zero-Second Duel</title>
+<meta name="claude:search" content="Zero-Second Duel is a five-round browser reflex and reaction-time game. You tap, click or press Space as fast as you can on a flash, a shrinking target, a decoy-filled signal, a beep and a rapid sequence. It has a dark arcade look, a rank card and shareable challenge links. Similar to a reaction time test or human benchmark game.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<style>
+:root{
+  --bg:#14102b; --panel:#211a44; --ink:#f4f0ff; --muted:#a79fd0;
+  --pink:#ff4f9a; --go:#29f58b; --red:#ff3d55; --amber:#ffb020; --cyan:#35d6ff;
+  --display:Impact,Haettenschweiler,"Arial Narrow Bold","Franklin Gothic Medium",sans-serif;
+  --body:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  color-scheme:dark; box-sizing:border-box;
+  padding-top:env(safe-area-inset-top,0px); padding-bottom:env(safe-area-inset-bottom,0px);
+}
+*,*::before,*::after{box-sizing:inherit}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+html,body{margin:0;overflow:hidden;overscroll-behavior:none;background:var(--bg)}
+body{height:100%;color:var(--ink);font:16px/1.4 var(--body);-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+[hidden]{display:none!important}
+#app{height:100%;display:flex;flex-direction:column}
+button{font:inherit;color:inherit;touch-action:manipulation;cursor:pointer}
+
+/* Challenge banner + live comparison */
+#banner{background:var(--pink);color:#2a0516;text-align:center;padding:8px 12px;font-family:var(--display);font-size:clamp(17px,4.6vw,24px);letter-spacing:.03em}
+#banner small{display:block;font:600 clamp(12px,3.4vw,14px)/1.3 var(--body);letter-spacing:0}
+/* HUD */
+#hud{display:flex;align-items:center;gap:12px;padding:10px 14px;background:#0f0c22}
+#pips{display:flex;gap:6px;flex:1}
+#pips span{flex:1;max-width:44px;height:7px;border-radius:4px;background:#3a3166}
+#pips .done{background:var(--pink)} #pips .cur{background:var(--cyan)}
+#hudTitle{font-family:var(--display);letter-spacing:.04em;font-size:18px;min-width:96px}
+.mute{background:#2b2358;border:0;border-radius:999px;padding:8px 14px;font-size:14px}
+/* Arena */
+#play{position:relative;flex:1;min-height:0}
+#arena{position:absolute;inset:0;display:grid;place-items:center;text-align:center;cursor:pointer;overflow:hidden;background:var(--bg);touch-action:manipulation}
+#arena[data-state=wait]{background:#1d1740}
+#arena[data-state=dim]{background:#07050f}
+#arena[data-state=go]{background:var(--go);color:#04210f}
+#arena[data-state=decoy-red]{background:var(--red);color:#fff}
+#arena[data-state=decoy-amber]{background:var(--amber);color:#2b1a00}
+#arena[data-state=early]{background:#5a1230}
+#arena[data-state=result]{background:#17133a}
+#arena[data-state=pulse]{background:#e9e4ff;color:#14102b}
+#arena[data-state=target]{background:#1d1740}
+/* ===== NEW: subtle micro-shake (2-3px, 150ms) for negative triggers only ===== */
+@keyframes shake{0%,100%{transform:translate(0,0)}20%{transform:translate(-3px,2px)}40%{transform:translate(3px,-2px)}60%{transform:translate(-2px,-3px)}80%{transform:translate(2px,2px)}}
+.shake{animation:shake .15s ease-in-out}
+#play{overflow:hidden} /* arena stays locked: no scrolling while shaking or playing */
+/* ===== NEW: streak badges (corner of arena, never over the centre tap area) ===== */
+.streak{font:700 12px/1 var(--body);padding:5px 9px;border-radius:999px;white-space:nowrap;background:#3a3166}
+.streak.clean{background:var(--cyan);color:#04202b}
+.streak.hot{background:var(--amber);color:#2b1a00}
+.streak.fire{background:var(--pink);color:#2a0516}
+#streak{position:absolute;top:10px;left:10px;z-index:2;pointer-events:none}
+.streak.big{display:inline-block;font-size:15px;padding:7px 14px;margin:6px 0}
+/* ===== NEW: Recent & Best Runs list ===== */
+.hist{background:var(--panel);border-radius:14px;padding:12px 14px;margin-top:16px;text-align:left;font-size:13px}
+.hist h2{font-family:var(--display);font-weight:400;font-size:20px;letter-spacing:.03em;margin:0 0 8px}
+.hist ul{list-style:none;margin:8px 0;padding:0}
+.hist li{display:grid;grid-template-columns:56px 1fr 1fr 52px;gap:6px;padding:5px 6px;border-radius:8px;color:var(--muted)}
+.hist li b{color:var(--ink);font-variant-numeric:tabular-nums}
+.hist li.top{background:#2d2560;box-shadow:inset 0 0 0 1px var(--cyan)}
+.hbest{color:var(--cyan)} .hbest b{font-family:var(--display);font-size:20px;font-weight:400}
+.hempty{color:var(--muted);margin:0}
+.hclear{background:none;border:1px solid #4a4180;border-radius:8px;color:var(--muted);padding:5px 10px;font-size:12px}
+#msg{padding:0 20px;pointer-events:none}
+#big{font-family:var(--display);font-size:clamp(52px,17vw,150px);line-height:1;letter-spacing:.02em;font-variant-numeric:tabular-nums}
+#sub{white-space:pre-line;margin-top:14px;font-size:clamp(15px,4vw,20px);max-width:30em;opacity:.9}
+#toast{position:absolute;top:12%;left:50%;transform:translate(-50%,-10px);background:var(--red);color:#fff;font-family:var(--display);font-size:clamp(20px,6vw,30px);padding:8px 18px;border-radius:10px;opacity:0;pointer-events:none;transition:opacity .12s,transform .12s;white-space:nowrap}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+/* Shrinking target */
+#tgt{position:absolute;pointer-events:none}
+#disc{position:absolute;inset:0;border-radius:50%;background:radial-gradient(circle,#ff7ab5,var(--pink));box-shadow:0 0 30px rgba(255,79,154,.6)}
+#ring{position:absolute;left:50%;top:50%;border-radius:50%;border:3px solid var(--cyan);transform:translate(-50%,-50%);box-shadow:0 0 18px var(--cyan),inset 0 0 12px var(--cyan)}
+/* Overlays */
+.overlay{position:absolute;inset:0;background:var(--bg);overflow-y:auto;display:flex;padding:18px}
+.card{margin:auto;width:100%;max-width:460px;text-align:center}
+h1{font-family:var(--display);font-weight:400;font-size:clamp(44px,13vw,72px);line-height:.95;margin:0 0 6px;letter-spacing:.02em}
+.lead{color:var(--muted);margin:0 0 16px}
+ol.rules{list-style:none;margin:0 0 16px;padding:0;text-align:left;background:var(--panel);border-radius:14px;padding:6px 14px}
+ol.rules li{padding:8px 0;border-bottom:1px solid #352d63;font-size:14px;color:var(--muted)}
+ol.rules li:last-child{border:0} ol.rules b{color:var(--ink)}
+.btn{display:block;width:100%;border:0;border-radius:14px;padding:16px;font-family:var(--display);font-size:24px;letter-spacing:.04em;background:var(--pink);color:#2a0516;margin-top:10px}
+.btn.alt{background:var(--panel);color:var(--ink);font-size:20px}
+.btn:focus-visible,.mute:focus-visible{outline:3px solid var(--cyan);outline-offset:2px}
+.best{color:var(--muted);font-size:14px;margin-top:10px;min-height:20px}
+/* Result card */
+.tier{font-family:var(--display);font-size:clamp(34px,10vw,52px);color:var(--cyan)}
+.avg{font-family:var(--display);font-size:clamp(64px,22vw,110px);line-height:1;font-variant-numeric:tabular-nums}
+.verdict{font-weight:700;margin:6px 0 10px;min-height:22px}
+.verdict.win{color:var(--go)} .verdict.lose{color:var(--red)}
+.pills{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:12px 0}
+.pill{background:var(--panel);border-radius:999px;padding:7px 12px;font-size:14px}
+.pill em{font-style:normal;font-weight:800;color:var(--cyan);font-variant-numeric:tabular-nums}
+.pill small{color:var(--amber)}
+#snippet{width:100%;background:#0f0c22;color:var(--muted);border:1px solid #352d63;border-radius:10px;padding:10px;font:13px/1.4 var(--body);resize:none;height:76px;-webkit-user-select:text;user-select:text}
+@media (prefers-reduced-motion:reduce){.shake{animation:none!important}}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="banner" hidden></div>
+  <header id="hud">
+    <div id="hudTitle">Ready</div>
+    <div id="pips"><span></span><span></span><span></span><span></span><span></span></div>
+    <button class="mute" type="button" data-mute></button>
+  </header>
+
+  <div id="play">
+    <span id="streak" class="streak" hidden></span>
+    <main id="arena" data-state="wait" aria-live="polite">
+      <div id="msg"><div id="big"></div><div id="sub"></div></div>
+      <div id="tgt" hidden><div id="disc"></div><div id="ring"></div></div>
+      <div id="toast"></div>
+    </main>
+
+    <!-- Start screen -->
+    <section id="menu" class="overlay"><div class="card">
+      <h1>Zero-Second Duel</h1>
+      <p class="lead">Five rounds. Lowest average wins. Tap, click, or press Space or Enter.</p>
+      <ol class="rules">
+        <li><b>Flash</b> Tap when the screen turns green.</li>
+        <li><b>Shrink</b> Tap the circle as it meets the glowing ring.</li>
+        <li><b>Decoy</b> Green only. Red and amber cost +150ms.</li>
+        <li><b>Sound Cue</b> Tap on the beep. The screen stays dark.</li>
+        <li><b>Sudden Speed</b> Three fast flashes, short waits.</li>
+      </ol>
+      <p class="lead" style="font-size:13px">Tapping early costs +200ms. Shrink scores 120ms plus how far you were from the ring.</p>
+      <button class="btn" id="startBtn" type="button">Start duel</button>
+      <div class="best" id="menuBest"></div>
+      <div class="hist" id="menuHist"></div>
+    </div></section>
+
+    <!-- Result card -->
+    <section id="results" class="overlay" hidden><div class="card">
+      <div class="tier" id="tier"></div>
+      <div id="resStreak" class="streak big" hidden></div>
+      <div class="avg" id="avg"></div>
+      <div class="verdict" id="verdict"></div>
+      <div class="pills" id="pills"></div>
+      <div class="best" id="resBest"></div>
+      <textarea id="snippet" readonly aria-label="Challenge text"></textarea>
+      <button class="btn" id="copyBtn" type="button">Copy challenge link</button>
+      <button class="btn alt" id="againBtn" type="button">Play again</button>
+      <button class="btn alt" type="button" data-mute style="font-size:16px;padding:12px"></button>
+      <div class="hist" id="resHist"></div>
+    </div></section>
+  </div>
+</div>
+
+<script>
+(() => {
+'use strict';
+
+/* ---------- Config & helpers ---------- */
+const $ = s => document.querySelector(s);
+const arena = $('#arena'), big = $('#big'), sub = $('#sub'), toast = $('#toast');
+const tgt = $('#tgt'), disc = $('#disc'), ring = $('#ring');
+const rand = (a, b) => a + Math.random() * (b - a);
+const ROUNDS = [
+  { n: 'Flash',        tip: 'Wait for the screen to flash green, then tap as fast as you can.' },
+  { n: 'Shrink',       tip: 'Tap the circle the instant it meets the glowing ring.' },
+  { n: 'Decoy',        tip: 'Only green counts. Red and amber are decoys and cost +150ms.' },
+  { n: 'Sound Cue',    tip: 'The screen stays dark. Tap the instant you hear the beep.' },
+  { n: 'Sudden Speed', tip: 'Three rapid flashes with short waits. Stay sharp.' }
+];
+const WAITS = [[1400, 4200], [800, 2200], [1500, 4000], [1500, 4000], [400, 1200]]; // random wait range (ms) per round
+const TIERS = [
+  { max: 190, name: 'Superhuman', icon: '⚡' }, { max: 240, name: 'Pro', icon: '🎯' },
+  { max: 300, name: 'Quick', icon: '🚀' },      { max: 380, name: 'Average', icon: '🙂' },
+  { max: Infinity, name: 'Sleepy', icon: '😴' }
+];
+const EARLY_PENALTY = 200, DECOY_PENALTY = 150, MIN_HUMAN_MS = 100, MISS_SCORE = 450;
+
+/* localStorage wrapper: never throws, works even when storage is blocked */
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+};
+
+/* ---------- URL challenge ---------- */
+let target = null;
+try {
+  const t = parseFloat(new URLSearchParams(location.search).get('target'));
+  if (t > 0 && t < 5000) target = Math.round(t);
+} catch (e) {}
+
+/* ---------- Audio (Web Audio synthesis, no files) ---------- */
+let ac = null, muted = store.get('zsd-mute') === '1';
+function audio() {
+  if (!ac) { try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} }
+  if (ac && ac.state === 'suspended') ac.resume();
+  return ac;
+}
+function tone(freq, dur, type = 'sine', vol = .18, delay = 0, slideTo) {
+  if (muted) return;
+  const c = audio(); if (!c) return;
+  const t = c.currentTime + delay, o = c.createOscillator(), g = c.createGain();
+  o.type = type; o.frequency.setValueAtTime(freq, t);
+  if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+  g.gain.setValueAtTime(.0001, t);
+  g.gain.exponentialRampToValueAtTime(vol, t + .008);
+  g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+  o.connect(g).connect(c.destination); o.start(t); o.stop(t + dur + .02);
+}
+const sfx = {
+  early: () => tone(160, .28, 'sawtooth', .2, 0, 70),
+  decoy: () => tone(220, .2, 'square', .12, 0, 150),
+  done:  () => { tone(523, .1, 'triangle'); tone(784, .14, 'triangle', .18, .09); },
+  win:   () => [523, 659, 784, 1047].forEach((f, i) => tone(f, .16, 'triangle', .18, i * .09)),
+  lose:  () => tone(300, .4, 'sawtooth', .14, 0, 120)
+};
+/* Round 4 cue: returns the estimated moment the beep reaches the ears (compensates output latency) */
+function cueBeep() {
+  tone(1000, .22, 'square', .22);
+  const c = audio(), lat = c ? Math.min(150, ((c.baseLatency || 0) + (c.outputLatency || 0)) * 1000) : 0;
+  return performance.now() + lat;
+}
+function refreshMute() {
+  document.querySelectorAll('[data-mute]').forEach(b => b.textContent = muted ? '🔇 Unmute sound' : '🔊 Mute sound');
+}
+document.querySelectorAll('[data-mute]').forEach(b => b.addEventListener('click', () => {
+  muted = !muted; store.set('zsd-mute', muted ? '1' : '0'); refreshMute(); b.blur();
+}));
+
+/* ---------- Game state ---------- */
+const S = { phase: 'idle', round: 0, next: 0, scores: [], notes: [], pen: 0, early: 0, decoys: 0, step: 0, steps: [], t0: 0, lock: 0, streak: 0, maxStreak: 0 };
+let timers = [], raf = 0, toastTimer = 0;
+const later = (fn, ms) => timers.push(setTimeout(fn, ms));
+const clearT = () => { timers.forEach(clearTimeout); timers = []; cancelAnimationFrame(raf); };
+
+function setArena(state, b = '', s = '') { arena.dataset.state = state; big.textContent = b; sub.textContent = s; }
+function showToast(text) {
+  toast.textContent = text; toast.classList.add('on');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => toast.classList.remove('on'), 1100);
+}
+function stamp() { S.t0 = performance.now(); requestAnimationFrame(() => { S.t0 = performance.now(); }); } // cue time = first painted frame
+const avgSoFar = () => Math.round(S.scores.reduce((a, b) => a + b, 0) / S.scores.length);
+
+function updateHud() {
+  document.querySelectorAll('#pips span').forEach((p, i) => {
+    p.className = i < S.scores.length ? 'done' : (i === S.round && S.phase !== 'between' && S.phase !== 'idle' ? 'cur' : '');
+  });
+  $('#hudTitle').textContent = S.phase === 'idle' ? 'Ready' : 'Round ' + (S.round + 1);
+  renderStreakBadge();
+  const b = $('#banner');
+  if (target) {
+    b.hidden = false;
+    let line = 'Your average is tracked live against the challenger';
+    if (S.scores.length) { const a = avgSoFar(); line = 'You: ' + a + 'ms vs. Challenger: ' + target + 'ms ' + (a < target ? '(ahead)' : '(behind)'); }
+    b.innerHTML = 'CHALLENGE: Beat ' + target + 'ms!<small>' + line + '</small>';
+  }
+}
+
+/* ---------- Run flow ---------- */
+function startRun() {
+  audio(); clearT();
+  Object.assign(S, { phase: 'between', round: 0, next: 0, scores: [], notes: [], streak: 0, maxStreak: 0 });
+  $('#menu').hidden = true; $('#results').hidden = true;
+  document.activeElement && document.activeElement.blur();
+  showBrief(); updateHud();
+}
+function showBrief() {
+  const n = S.next, extra = (n === 3 && muted) ? '\nSound is off, so you will see a white pulse instead.' : '';
+  S.lock = performance.now() + 450;
+  if (n > 4) return; // after round 5 there is no next briefing
+  const head = S.scores.length ? '' : 'Round 1: ' + ROUNDS[0].n;
+  if (!S.scores.length) setArena('result', head, ROUNDS[0].tip + '\n\nTap, click or press Space to start');
+  else sub.textContent += '\nNext, Round ' + (n + 1) + ': ' + ROUNDS[n].n + '\n' + ROUNDS[n].tip + extra + '\nTap to start';
+}
+function startRound() {
+  Object.assign(S, { round: S.next, pen: 0, early: 0, decoys: 0, step: 0, steps: [] });
+  arm(); updateHud();
+}
+/* Begin the random wait for the current round (or sub-step) */
+function arm() {
+  const r = S.round, w = rand(...WAITS[r]);
+  S.phase = 'wait';
+  if (r === 3) setArena('dim', 'Listen…');
+  else if (r === 1) setArena('wait', 'Get ready…');
+  else setArena('wait', 'Wait for green…', r === 4 ? 'Hit ' + S.step + ' of 3' : '');
+  if (r === 2) runDecoys(w); else later(fire, w);
+  updateHud();
+}
+/* Round 3: schedule 1 to 3 decoy flashes before the real green cue */
+function runDecoys(w) {
+  let t = w;
+  for (let i = 0, n = 1 + Math.floor(Math.random() * 3); i < n; i++) {
+    const col = Math.random() < .5 ? 'red' : 'amber', dur = rand(550, 850);
+    later(() => { S.phase = 'decoy'; S.hitDecoy = false; setArena('decoy-' + col, '✕'); }, t);
+    t += dur;
+    later(() => { S.phase = 'wait'; setArena('wait', 'Wait for green…'); }, t);
+    t += rand(450, 900);
+  }
+  later(fire, t);
+}
+/* The cue itself */
+function fire() {
+  const r = S.round;
+  if (r === 1) return fireTarget();
+  S.phase = 'cue';
+  if (r === 3) {
+    if (muted) { setArena('pulse', '', ''); stamp(); } else S.t0 = cueBeep();
+  } else { setArena('go', 'TAP!'); stamp(); }
+}
+function fireTarget() {
+  const W = arena.clientWidth, H = arena.clientHeight;
+  const R = Math.max(55, Math.min(120, W / 3.4, H / 4)), rr = Math.max(24, R * .3);
+  const cx = Math.max(R, Math.min(W - R, rand(R + 8, W - R - 8))), cy = Math.max(R, Math.min(H - R, rand(R + 70, H - R - 8)));
+  const D = 1700, tHit = D * (R - rr) / R; // moment the disc radius equals the ring radius
+  S.tg = { cx, cy, R, rr, D, tHit };
+  Object.assign(tgt.style, { width: 2 * R + 'px', height: 2 * R + 'px', left: cx - R + 'px', top: cy - R + 'px' });
+  ring.style.width = ring.style.height = 2 * rr + 'px';
+  setArena('target'); tgt.hidden = false; S.phase = 'target'; S.t0 = performance.now();
+  const frame = () => {
+    const e = performance.now() - S.t0;
+    if (e >= D) { tgt.hidden = true; return finish(MISS_SCORE, 'The target vanished'); }
+    disc.style.transform = 'scale(' + (1 - e / D) + ')';
+    raf = requestAnimationFrame(frame);
+  };
+  frame();
+}
+
+/* ---------- Input handling ---------- */
+function input(e) {
+  if (performance.now() < S.lock) return;
+  audio();
+  switch (S.phase) {
+    case 'between': S.next > 4 ? showResults() : (S.round = S.next, startRound()); break;
+    case 'wait': tooEarly(); break;
+    case 'decoy':
+      if (!S.hitDecoy) { S.hitDecoy = true; S.pen += DECOY_PENALTY; S.decoys++; sfx.decoy(); showToast('DECOY! +' + DECOY_PENALTY + 'ms PENALTY'); shake(arena); }
+      break;
+    case 'cue': {
+      const rt = performance.now() - S.t0;
+      if (rt < MIN_HUMAN_MS) return tooEarly(); // faster than humanly possible = anticipation
+      if (S.round === 4) {
+        S.steps.push(rt); S.step++;
+        if (S.step < 3) { S.phase = 'gap'; setArena('result', Math.round(rt) + 'ms', 'Hit ' + S.step + ' of 3'); later(arm, 450); }
+        else finish(S.steps.reduce((a, b) => a + b, 0) / 3, 'Average of 3 hits');
+      } else finish(rt, '');
+      break;
+    }
+    case 'target': targetTap(e); break;
+  }
+}
+function tooEarly() {
+  clearT(); S.phase = 'penalty'; S.pen += EARLY_PENALTY; S.early++; tgt.hidden = true;
+  sfx.early(); setArena('early', 'TOO EARLY!', '+' + EARLY_PENALTY + 'ms PENALTY');
+  shake(arena); // NEW
+  later(arm, 1100);
+}
+function targetTap(e) {
+  const g = S.tg, el = performance.now() - S.t0;
+  cancelAnimationFrame(raf); tgt.hidden = true;
+  if (e && e.clientX != null) { // pointer taps must land on (or near) the disc; keyboard taps always count
+    const b = arena.getBoundingClientRect(), d = Math.hypot(e.clientX - b.left - g.cx, e.clientY - b.top - g.cy);
+    if (d > Math.max(g.R * (1 - el / g.D), g.rr) + 30) return finish(MISS_SCORE, 'You missed the target');
+  }
+  const dev = Math.abs(el - g.tHit);
+  finish(Math.min(MISS_SCORE, 120 + dev), (el < g.tHit ? 'Early' : 'Late') + ' by ' + Math.round(dev) + 'ms');
+}
+/* Close a round: base time plus accumulated penalties */
+function finish(base, note) {
+  clearT();
+  const score = Math.round(base + S.pen);
+  S.scores.push(score); S.notes.push({ pen: S.pen });
+  // NEW: a round is clean when it has no penalty and scores under CLEAN_MS
+  S.streak = (S.pen === 0 && score < CLEAN_MS) ? S.streak + 1 : 0;
+  S.maxStreak = Math.max(S.maxStreak, S.streak);
+  S.phase = 'between'; S.next = S.round + 1;
+  setArena('result', score + 'ms', (note ? note + '\n' : '') + (S.pen ? 'Includes +' + S.pen + 'ms penalty\n' : ''));
+  sfx.done(); updateHud(); showBrief();
+  if (S.next > 4) sub.textContent += '\nTap to see your results';
+}
+
+arena.addEventListener('pointerdown', e => { e.preventDefault(); input(e); });
+document.addEventListener('keydown', e => {
+  if (e.repeat || (e.code !== 'Space' && e.key !== 'Enter')) return;
+  if (['between', 'wait', 'decoy', 'cue', 'target', 'penalty', 'gap'].includes(S.phase)) { e.preventDefault(); input(e); }
+});
+document.addEventListener('contextmenu', e => e.preventDefault());
+
+/* ---------- Results ---------- */
+let shareText = '';
+function showResults() {
+  S.phase = 'done'; clearT();
+  const avg = Math.round(S.scores.reduce((a, b) => a + b, 0) / 5), tier = TIERS.find(t => avg < t.max);
+  $('#tier').textContent = tier.icon + ' ' + tier.name;
+  $('#avg').textContent = avg + 'ms';
+  const v = $('#verdict'); v.className = 'verdict'; v.textContent = '';
+  let won = true;
+  if (target) {
+    won = avg < target;
+    v.textContent = 'You: ' + avg + 'ms vs. Challenger: ' + target + 'ms — ' + (won ? 'YOU WON 🏆' : avg === target ? 'TIED — Try Again' : 'YOU LOST — Try Again');
+    v.classList.add(won ? 'win' : 'lose');
+  }
+  $('#pills').innerHTML = S.scores.map((s, i) =>
+    '<span class="pill">R' + (i + 1) + ' ' + ROUNDS[i].n + ' <em>' + s + 'ms</em>' + (S.notes[i].pen ? ' <small>+' + S.notes[i].pen + '</small>' : '') + '</span>').join('');
+  const best = parseFloat(store.get('zsd-best')), isBest = !best || avg < best;
+  if (isBest) store.set('zsd-best', String(avg));
+  addRun(avg, tier.name, S.maxStreak); // NEW: save to history
+  const rsi = streakInfo(S.maxStreak), rs = $('#resStreak'); // NEW: streak badge on result card
+  rs.hidden = !rsi; if (rsi) { rs.textContent = '🔥 ' + rsi.label; rs.className = 'streak big ' + rsi.cls; }
+  $('#resBest').textContent = isBest ? '🏅 New personal best average!' : 'Personal best average: ' + best + 'ms';
+  const link = location.href.split(/[?#]/)[0] + '?target=' + avg;
+  shareText = '⚡ Zero-Second Duel: I averaged ' + avg + 'ms across 5 rounds! Can you beat my time? ' + link;
+  $('#snippet').value = shareText;
+  $('#copyBtn').textContent = 'Copy challenge link';
+  $('#results').hidden = false; $('#results').scrollTop = 0;
+  if (target && !won) shake($('#results .card')); // NEW: lost the challenge
+  updateHud(); won ? sfx.win() : sfx.lose();
+}
+/* Clipboard with fallback for sandboxed frames */
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch (e) {}
+  const ta = $('#snippet'); ta.focus(); ta.select();
+  try { return document.execCommand('copy'); } catch (e) { return false; }
+}
+$('#copyBtn').addEventListener('click', async e => {
+  const btn = e.currentTarget, ok = await copyText(shareText);
+  btn.textContent = ok ? 'Copied! ✓' : 'Press Ctrl/Cmd+C to copy the text above';
+  setTimeout(() => btn.textContent = 'Copy challenge link', 2200);
+});
+$('#startBtn').addEventListener('click', startRun);
+$('#againBtn').addEventListener('click', startRun);
+
+/* ===== NEW: Screen shake helper ===== */
+function shake(el) {
+  el.classList.remove('shake'); void el.offsetWidth; // restart animation
+  el.classList.add('shake');
+  el.addEventListener('animationend', () => el.classList.remove('shake'), { once: true });
+}
+
+/* ===== NEW: Streak badges ===== */
+const CLEAN_MS = 260; // clean round = no penalty and under this many ms
+function streakInfo(n) {
+  if (n >= 5) return { label: n + 'x On Fire', cls: 'fire' };
+  if (n >= 3) return { label: n + 'x Hot Streak', cls: 'hot' };
+  if (n >= 2) return { label: n + 'x Clean Streak', cls: 'clean' };
+  return null;
+}
+function renderStreakBadge() {
+  const el = $('#streak'), i = (S.phase === 'idle' || S.phase === 'done') ? null : streakInfo(S.streak);
+  el.hidden = !i;
+  if (i) { el.textContent = '🔥 ' + i.label; el.className = 'streak ' + i.cls; }
+}
+
+/* ===== NEW: Recent & Best Runs history (localStorage) ===== */
+const HIST_KEY = 'zeroSecondDuelHistory_v1', HIST_MAX = 10;
+let clearArmed = false, clearTimer = 0;
+function loadHistory() {
+  try { const h = JSON.parse(store.get(HIST_KEY)); if (h && Array.isArray(h.runs)) return h; } catch (e) {}
+  return { runs: [], best: null };
+}
+function addRun(avg, tier, streak) {
+  const h = loadHistory(), run = { avg, tier, streak, ts: Date.now() };
+  h.runs.unshift(run); h.runs = h.runs.slice(0, HIST_MAX);
+  if (!h.best || avg < h.best.avg) h.best = run; // all-time best survives even after it leaves the recent list
+  store.set(HIST_KEY, JSON.stringify(h)); renderHistory();
+}
+function renderHistory() {
+  const h = loadHistory(), fmt = ts => new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  let html = '<h2>Recent &amp; Best Runs</h2>';
+  if (!h.runs.length) html += '<p class="hempty">No runs yet. Finish a duel to start your history.</p>';
+  else {
+    html += '<div class="hbest">🏆 Best average <b>' + h.best.avg + 'ms</b> ' + h.best.tier + ', ' + fmt(h.best.ts) + '</div><ul>' +
+      h.runs.map(r => '<li' + (r.ts === h.best.ts ? ' class="top"' : '') + '><span>' + fmt(r.ts) + '</span><b>' + r.avg + 'ms</b><span>' + r.tier + '</span><span>' + (r.streak >= 2 ? '🔥' + r.streak + 'x' : '') + '</span></li>').join('') + '</ul>' +
+      '<button class="hclear" type="button" data-clear>' + (clearArmed ? 'Tap again to clear all' : 'Clear History') + '</button>';
+  }
+  document.querySelectorAll('.hist').forEach(el => el.innerHTML = html);
+}
+/* Two-step inline clear (no alert/confirm popups): first tap arms, second tap clears */
+document.addEventListener('click', e => {
+  if (!e.target.closest('[data-clear]')) return;
+  if (!clearArmed) { clearArmed = true; clearTimeout(clearTimer); clearTimer = setTimeout(() => { clearArmed = false; renderHistory(); }, 3000); }
+  else {
+    clearArmed = false; clearTimeout(clearTimer);
+    store.set(HIST_KEY, JSON.stringify({ runs: [], best: null })); store.set('zsd-best', '');
+    $('#menuBest').textContent = 'Lower is better. Set your first time.';
+  }
+  renderHistory();
+});
+
+/* ---------- Boot ---------- */
+(function init() {
+  refreshMute(); renderHistory();
+  const best = store.get('zsd-best');
+  $('#menuBest').textContent = best ? 'Personal best average: ' + best + 'ms' : 'Lower is better. Set your first time.';
+  if (target) $('#menu .lead').textContent = 'You have been challenged. Beat ' + target + 'ms on average to win.';
+  updateHud();
+})();
+})();
+</script>
+</body>
+</html>
