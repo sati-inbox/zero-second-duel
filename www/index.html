@@ -64,6 +64,7 @@ button{font:inherit;color:inherit;touch-action:manipulation;cursor:pointer}
 .hist li.top{background:#2d2560;box-shadow:inset 0 0 0 1px var(--cyan)}
 .hbest{color:var(--cyan)} .hbest b{font-family:var(--display);font-size:20px;font-weight:400}
 .hempty{color:var(--muted);margin:0}
+.credit{color:var(--muted);font-size:13px;margin:14px 0 0;text-align:center} /* NEW: creator credit */
 .hclear{background:none;border:1px solid #4a4180;border-radius:8px;color:var(--muted);padding:5px 10px;font-size:12px}
 #msg{padding:0 20px;pointer-events:none}
 #big{font-family:var(--display);font-size:clamp(52px,17vw,150px);line-height:1;letter-spacing:.02em;font-variant-numeric:tabular-nums}
@@ -131,6 +132,7 @@ ol.rules li:last-child{border:0} ol.rules b{color:var(--ink)}
       <button class="btn" id="startBtn" type="button">Start duel</button>
       <div class="best" id="menuBest"></div>
       <div class="hist" id="menuHist"></div>
+      <p class="credit">Built by Rakshit</p>
     </div></section>
 
     <!-- Result card -->
@@ -146,6 +148,7 @@ ol.rules li:last-child{border:0} ol.rules b{color:var(--ink)}
       <button class="btn alt" id="againBtn" type="button">Play again</button>
       <button class="btn alt" type="button" data-mute style="font-size:16px;padding:12px"></button>
       <div class="hist" id="resHist"></div>
+      <p class="credit">Built by Rakshit</p>
     </div></section>
   </div>
 </div>
@@ -173,6 +176,8 @@ const TIERS = [
   { max: Infinity, name: 'Sleepy', icon: '😴' }
 ];
 const EARLY_PENALTY = 200, DECOY_PENALTY = 150, MIN_HUMAN_MS = 100, MISS_SCORE = 450;
+// NEW: public address used for challenge links, so they work from the APK and from any browser
+const SHARE_BASE = 'https://sati-inbox.github.io/zero-second-duel/';
 
 /* localStorage wrapper: never throws, works even when storage is blocked */
 const store = {
@@ -405,7 +410,7 @@ function showResults() {
   const rsi = streakInfo(S.maxStreak), rs = $('#resStreak'); // NEW: streak badge on result card
   rs.hidden = !rsi; if (rsi) { rs.textContent = '🔥 ' + rsi.label; rs.className = 'streak big ' + rsi.cls; }
   $('#resBest').textContent = isBest ? '🏅 New personal best average!' : 'Personal best average: ' + best + 'ms';
-  const link = location.href.split(/[?#]/)[0] + '?target=' + avg;
+  const link = SHARE_BASE + '?target=' + avg;
   shareText = '⚡ Zero-Second Duel: I averaged ' + avg + 'ms across 5 rounds! Can you beat my time? ' + link;
   $('#snippet').value = shareText;
   $('#copyBtn').textContent = 'Copy challenge link';
@@ -483,6 +488,24 @@ document.addEventListener('click', e => {
   }
   renderHistory();
 });
+
+/* ===== NEW: open challenge links inside the Android app (Capacitor) ===== */
+function applyIncomingUrl(url) {
+  try {
+    const t = parseFloat(new URL(url).searchParams.get('target'));
+    if (t > 0 && t < 5000) {
+      target = Math.round(t);
+      $('#menu .lead').textContent = 'You have been challenged. Beat ' + target + 'ms on average to win.';
+      updateHud();
+    }
+  } catch (e) {}
+}
+(function bindAppLinks() {
+  const App = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
+  if (!App) return; // plain browser: nothing to do
+  App.addListener('appUrlOpen', e => applyIncomingUrl(e.url));                         // app already running
+  App.getLaunchUrl().then(r => r && r.url && applyIncomingUrl(r.url)).catch(() => {}); // app started by the link
+})();
 
 /* ---------- Boot ---------- */
 (function init() {
